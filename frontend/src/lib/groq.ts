@@ -11,7 +11,9 @@ interface GroqChatOptions {
   signal?: AbortSignal;
 }
 
-const apiBase = import.meta.env.VITE_API_URL || "http://localhost:3001";
+const apiBase = (
+  import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? "http://localhost:3001" : "")
+).replace(/\/+$/, "");
 const GROQ_API_URL = `${apiBase}/api/groq`;
 
 export async function sendGroqChat(messages: GroqMessage[], options: GroqChatOptions = {}) {

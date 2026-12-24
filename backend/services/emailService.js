@@ -6,15 +6,6 @@ import { fileURLToPath } from "url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const {
-  SMTP_HOST,
-  SMTP_PORT,
-  SMTP_USER,
-  SMTP_PASS,
-  EMAIL_FROM,
-  NODE_ENV,
-} = process.env;
-
 // Simple in-memory dedupe cache to avoid duplicate sends (short-lived, process memory)
 const recentSends = new Map();
 const DEDUPE_TTL_MS = 1000 * 30; // 30 seconds
@@ -53,33 +44,61 @@ function interpolate(template, vars = {}) {
 }
 
 let transporter = null;
-if (SMTP_HOST && SMTP_USER && SMTP_PASS) {
-  transporter = nodemailer.createTransport({
-    host: SMTP_HOST,
-    port: Number(SMTP_PORT) || 587,
-    secure: Number(SMTP_PORT) === 465,
-    auth: { user: SMTP_USER, pass: SMTP_PASS },
-  });
-} else if (NODE_ENV !== "production") {
-  // in dev, allow sending via Ethereal if not configured
-  (async () => {
-    const testAccount = await nodemailer.createTestAccount();
+let transporterInitAttempted = false;
+
+async function getTransporter() {
+  if (transporter) return transporter;
+
+  const {
+    SMTP_HOST,
+    SMTP_PORT,
+    SMTP_USER,
+    SMTP_PASS,
+    NODE_ENV,
+    VERCEL,
+  } = process.env;
+
+  if (SMTP_HOST && SMTP_USER && SMTP_PASS) {
     transporter = nodemailer.createTransport({
-      host: testAccount.smtp.host,
-      port: testAccount.smtp.port,
-      secure: testAccount.smtp.secure,
-      auth: {
-        user: testAccount.user,
-        pass: testAccount.pass,
-      },
+      host: SMTP_HOST,
+      port: Number(SMTP_PORT) || 587,
+      secure: Number(SMTP_PORT) === 465,
+      auth: { user: SMTP_USER, pass: SMTP_PASS },
     });
-    // eslint-disable-next-line no-console
-    console.log("Ethereal SMTP configured for dev. View messages at:", nodemailer.getTestMessageUrl);
-  })();
+    return transporter;
+  }
+
+  if (transporterInitAttempted) return null;
+  transporterInitAttempted = true;
+
+  if (NODE_ENV !== "production" && !VERCEL) {
+    // in local dev only, allow sending via Ethereal if SMTP is not configured
+    try {
+      const testAccount = await nodemailer.createTestAccount();
+      transporter = nodemailer.createTransport({
+        host: testAccount.smtp.host,
+        port: testAccount.smtp.port,
+        secure: testAccount.smtp.secure,
+        auth: {
+          user: testAccount.user,
+          pass: testAccount.pass,
+        },
+      });
+      // eslint-disable-next-line no-console
+      console.log("Ethereal SMTP configured for dev. View messages at:", nodemailer.getTestMessageUrl);
+      return transporter;
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn("Failed to configure Ethereal SMTP for dev:", err.message);
+    }
+  }
+
+  return null;
 }
 
 async function sendMail({ to, subject, html, text }) {
-  if (!transporter) {
+  const activeTransporter = await getTransporter();
+  if (!activeTransporter) {
     // transporter not configured; log and return resolved promise
     // eslint-disable-next-line no-console
     console.warn("Email transporter not configured. Skipping send to:", to);
@@ -87,7 +106,7 @@ async function sendMail({ to, subject, html, text }) {
   }
 
   const msg = {
-    from: EMAIL_FROM || `SkillBridge <no-reply@skillbridge.local>`,
+    from: process.env.EMAIL_FROM || `SkillBridge <no-reply@skillbridge.local>`,
     to,
     subject,
     text,
@@ -95,7 +114,7 @@ async function sendMail({ to, subject, html, text }) {
   };
 
   try {
-    const info = await transporter.sendMail(msg);
+    const info = await activeTransporter.sendMail(msg);
     return { info };
   } catch (err) {
     // eslint-disable-next-line no-console
