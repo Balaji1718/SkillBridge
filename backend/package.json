@@ -5,8 +5,10 @@
   "description": "SkillBridge backend utilities (Firebase, Groq)",
   "main": "lib/firebase.ts",
   "scripts": {
+    "build": "node --check server.js",
     "dev": "nodemon server.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test tests/server.test.js"
   },
   "exports": {
     "./firebase": "./lib/firebase.ts",
