@@ -5,6 +5,7 @@
   "description": "SkillBridge backend utilities (Firebase, Groq)",
   "main": "lib/firebase.ts",
   "scripts": {
+    "build": "node --check server.js",
     "dev": "nodemon server.js",
     "start": "node server.js"
   },
